@@ -1,0 +1,84 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() { return request.auth != null; }
+    function existing() { return resource.data; }
+    function incoming() { return request.resource.data; }
+    function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+
+    // Validation for Product
+    function isValidProduct(data) {
+      return data.keys().hasAll(['sku', 'name', 'category', 'basePriceUSD', 'basePriceRMB', 'ownerId'])
+        && data.sku is string && data.sku.size() <= 100
+        && data.name is string && data.name.size() <= 200
+        && data.category is string && data.category.size() <= 100
+        && data.basePriceUSD is number
+        && data.basePriceRMB is number
+        && data.ownerId == request.auth.uid;
+    }
+
+    match /products/{productId} {
+      allow read: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(productId) && isValidProduct(incoming()) && incoming().ownerId == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(productId) && isValidProduct(incoming()) 
+                     && incoming().ownerId == existing().ownerId
+                     && incoming().diff(existing()).affectedKeys().hasOnly(['sku', 'name', 'category', 'material', 'spec', 'basePriceUSD', 'basePriceRMB', 'pcsPerBox', 'boxLengthM', 'boxWidthM', 'boxHeightM', 'boxVolumeCBM']);
+      allow delete: if isSignedIn() && isValidId(productId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+    }
+
+    // Validation for Quotation
+    function isValidQuotation(data) {
+      return data.keys().hasAll(['currency', 'globalProfitMargin', 'createdAt', 'updatedAt', 'ownerId'])
+        && data.currency is string && data.currency.size() <= 10
+        && data.globalProfitMargin is number
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.ownerId == request.auth.uid;
+    }
+
+    match /quotations/{quotationId} {
+      allow read: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(quotationId) && isValidQuotation(incoming()) 
+                   && incoming().createdAt == request.time
+                   && incoming().updatedAt == request.time
+                   && incoming().ownerId == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(quotationId) && isValidQuotation(incoming())
+                   && incoming().ownerId == existing().ownerId
+                   && incoming().createdAt == existing().createdAt
+                   && incoming().updatedAt == request.time
+                   && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'currency', 'globalProfitMargin', 'totalCBM', 'totalPrice', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(quotationId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+
+      // Subcollection items
+      match /items/{itemId} {
+        function isValidQuotationItem(data) {
+          return data.keys().hasAll(['productId', 'quantity', 'profitMargin', 'currency'])
+            && data.productId is string && data.productId.size() <= 128
+            && data.quantity is number
+            && data.profitMargin is number
+            && data.currency is string && data.currency.size() <= 10;
+        }
+
+        allow read: if isSignedIn() && get(/databases/$(database)/documents/quotations/$(quotationId)).data.ownerId == request.auth.uid;
+        allow create: if isSignedIn() 
+                      && isValidId(itemId) 
+                      && isValidQuotationItem(incoming()) 
+                      && exists(/databases/$(database)/documents/quotations/$(quotationId))
+                      && get(/databases/$(database)/documents/quotations/$(quotationId)).data.ownerId == request.auth.uid;
+        allow update: if isSignedIn() 
+                      && isValidId(itemId) 
+                      && isValidQuotationItem(incoming()) 
+                      && incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'profitMargin', 'currency', 'productName'])
+                      && get(/databases/$(database)/documents/quotations/$(quotationId)).data.ownerId == request.auth.uid;
+        allow delete: if isSignedIn() && isValidId(itemId) && get(/databases/$(database)/documents/quotations/$(quotationId)).data.ownerId == request.auth.uid;
+        allow list: if isSignedIn() && get(/databases/$(database)/documents/quotations/$(quotationId)).data.ownerId == request.auth.uid;
+      }
+    }
+  }
+}
