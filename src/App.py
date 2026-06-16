@@ -96,7 +96,7 @@ export default function App() {
           chunk: (results) => {
              setProgressTask('Parsing CSV Data...');
              rowsProcessed += results.data.length;
-            // Can't give exact % without counting lines first, but we will chunk the UI
+            # Can't give exact % without counting lines first, but we will chunk the UI
           },
           complete: (results) => {
             processImportedData(results.data as any[]);
